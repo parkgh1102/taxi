@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>테슬라용 한국 택시 미터기</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0f172a; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  .fare { font-size: 5rem; font-weight: 800; line-height: 1; }
+  .btn { font-size: 1.4rem; padding: 1rem 1.5rem; border-radius: 0.75rem; }
+</style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+<div class="w-full max-w-md bg-slate-800 rounded-2xl p-6 shadow-2xl">
+  <h1 class="text-2xl font-bold text-center mb-1">🚕 테슬라 택시 미터기</h1>
+  <p class="text-center text-slate-400 text-sm mb-6">서울 중형택시 기준 · GPS 실시간 계산</p>
+
+  <div class="text-center mb-6">
+    <div class="fare text-amber-400" id="fare">4,800</div>
+    <div class="text-xl text-slate-300">원 <span class="text-sm">(예상 요금)</span></div>
+    <div class="text-lg mt-2 text-emerald-400" id="status">대기 중</div>
+  </div>
+
+  <div class="grid grid-cols-2 gap-3 mb-6 text-center">
+    <div class="bg-slate-700 rounded-xl p-3">
+      <div class="text-2xl font-bold" id="distance">0.00</div>
+      <div class="text-xs text-slate-400">주행 거리 (km)</div>
+    </div>
+    <div class="bg-slate-700 rounded-xl p-3">
+      <div class="text-2xl font-bold" id="time">00:00</div>
+      <div class="text-xs text-slate-400">경과 시간</div>
+    </div>
+    <div class="bg-slate-700 rounded-xl p-3">
+      <div class="text-2xl font-bold" id="speed">0</div>
+      <div class="text-xs text-slate-400">현재 속도 (km/h)</div>
+    </div>
+    <div class="bg-slate-700 rounded-xl p-3">
+      <div class="text-2xl font-bold" id="surcharge">주간</div>
+      <div class="text-xs text-slate-400">할증</div>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap gap-2 justify-center mb-6">
+    <button onclick="start()" class="btn bg-emerald-600 hover:bg-emerald-500">출발</button>
+    <button onclick="pause()" class="btn bg-yellow-600 hover:bg-yellow-500">일시정지</button>
+    <button onclick="stop()" class="btn bg-red-600 hover:bg-red-500">도착</button>
+    <button onclick="reset()" class="btn bg-slate-600 hover:bg-slate-500">초기화</button>
+  </div>
+
+  <div class="space-y-2 text-sm">
+    <label class="flex items-center gap-2">
+      <span>차종:</span>
+      <select id="taxiType" onchange="updateBase()" class="bg-slate-700 rounded px-2 py-1">
+        <option value="4800">중형택시 (일반)</option>
+        <option value="7000">모범/대형택시</option>
+      </select>
+    </label>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" id="nightAuto" checked> 심야 할증 자동 적용
+    </label>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" id="outCity"> 시계외 할증 (+20%)
+    </label>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" id="manualMode" onchange="toggleManual()"> 수동 모드 (GPS 없을 때)
+    </label>
+  </div>
+
+  <div id="manualBox" class="hidden mt-3 space-y-2 text-sm bg-slate-700 p-3 rounded-xl">
+    <div>거리(km): <input id="manDist" type="number" step="0.1" value="0" class="w-20 bg-slate-600 rounded px-2" oninput="calcManual()"></div>
+    <div>저속시간(분): <input id="manTime" type="number" step="0.5" value="0" class="w-20 bg-slate-600 rounded px-2" oninput="calcManual()"></div>
+  </div>
+
+  <div class="mt-6 text-xs text-slate-500 space-y-1">
+    <div>기본요금: <span id="baseFare">4,800원</span></div>
+    <div>거리요금: <span id="distFare">0원</span></div>
+    <div>시간요금 (저속): <span id="timeFare">0원</span></div>
+    <div>할증: <span id="surchargeText">주간</span></div>
+    <div>합계 (반올림 전): <span id="rawFare">4,800원</span></div>
+    <div class="font-bold text-slate-300">최종 요금 (10원 반올림): <span id="finalFare">4,800원</span></div>
+  </div>
+
+  <p class="text-xs text-slate-500 mt-4 text-center">
+    ※ 이 앱은 GPS 기반 예상 요금입니다. 실제 택시 미터기는 바퀴 회전수(오도미터)로 계산하므로 차이가 날 수 있습니다.<br>
+    서울시 중형택시 기준 (2023.2.1 시행, 2026년 기준 확인). 통행료·호출료 미포함.
+  </p>
+  <p class="text-xs text-amber-500 mt-2 text-center">
+    테슬라 브라우저에서 위치 권한이 거부될 수 있습니다. HTTPS 환경에서 사용해 보세요.
+  </p>
+</div>
+
+<script>
+const BASE_DISTANCE = 1.6; // km
+const DIST_UNIT = 0.131;   // km per 100원
+const TIME_UNIT = 30;      // seconds per 100원
+const LOW_SPEED = 15.72;   // km/h
+
+let watchId = null;
+let running = false;
+let paused = false;
+let startTime = null;
+let totalDistance = 0;
+let lowSpeedSeconds = 0;
+let lastPos = null;
+let lastTime = null;
+let timerInterval = null;
+
+function updateBase() {
+  const base = parseInt(document.getElementById('taxiType').value);
+  document.getElementById('baseFare').textContent = base.toLocaleString() + '원';
+  if (!running) {
+    document.getElementById('fare').textContent = base.toLocaleString();
+    document.getElementById('finalFare').textContent = base.toLocaleString() + '원';
+    document.getElementById('rawFare').textContent = base.toLocaleString() + '원';
+  }
+}
+
+function getSurchargeRate() {
+  if (!document.getElementById('nightAuto').checked) return 1;
+  const h = new Date().getHours();
+  const m = new Date().getMinutes();
+  const time = h * 60 + m;
+  // 23:00 ~ 04:00 = 40%, 02:00~04:00 특별 등 (간단히 20/40 적용)
+  if ((time >= 23*60) || (time < 4*60)) return 1.4;
+  if ((time >= 22*60) || (time < 5*60)) return 1.2;
+  return 1;
+}
+
+function calculateFare(dist, lowSec, base) {
+  let fare = base;
+  if (dist > BASE_DISTANCE) {
+    const extraDist = dist - BASE_DISTANCE;
+    fare += Math.floor(extraDist / DIST_UNIT) * 100;
+  }
+  fare += Math.floor(lowSec / TIME_UNIT) * 100;
+  const rate = getSurchargeRate();
+  if (document.getElementById('outCity').checked) rate *= 1.2;
+  const raw = fare * rate;
+  const final = Math.round(raw / 10) * 10;
+  return { raw, final, rate };
+}
+
+function updateUI() {
+  const base = parseInt(document.getElementById('taxiType').value);
+  const { raw, final, rate } = calculateFare(totalDistance, lowSpeedSeconds, base);
+  document.getElementById('fare').textContent = final.toLocaleString();
+  document.getElementById('finalFare').textContent = final.toLocaleString() + '원';
+  document.getElementById('rawFare').textContent = Math.round(raw).toLocaleString() + '원';
+  document.getElementById('distance').textContent = totalDistance.toFixed(2);
+  document.getElementById('distFare').textContent = Math.max(0, Math.floor((totalDistance - BASE_DISTANCE) / DIST_UNIT) * 100).toLocaleString() + '원';
+  document.getElementById('timeFare').textContent = (Math.floor(lowSpeedSeconds / TIME_UNIT) * 100).toLocaleString() + '원';
+  document.getElementById('surcharge').textContent = rate >= 1.4 ? '심야 40%' : rate >= 1.2 ? '심야 20%' : '주간';
+  document.getElementById('surchargeText').textContent = document.getElementById('surcharge').textContent;
+}
+
+function start() {
+  if (running && !paused) return;
+  if (document.getElementById('manualMode').checked) {
+    alert('수동 모드에서는 GPS를 사용하지 않습니다.');
+    return;
+  }
+  running = true;
+  paused = false;
+  document.getElementById('status').textContent = '운행 중';
+  document.getElementById('status').className = 'text-lg mt-2 text-emerald-400';
+  if (!startTime) startTime = Date.now();
+  if (!timerInterval) {
+    timerInterval = setInterval(() => {
+      if (!running || paused) return;
+      const sec = Math.floor((Date.now() - startTime) / 1000);
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      document.getElementById('time').textContent = m + ':' + s;
+    }, 1000);
+  }
+  if (navigator.geolocation) {
+    watchId = navigator.geolocation.watchPosition(pos => {
+      if (!running || paused) return;
+      const now = Date.now();
+      const lat = pos.coords.latitude;
+      const lon = pos.coords.longitude;
+      const speed = (pos.coords.speed || 0) * 3.6; // m/s to km/h
+      document.getElementById('speed').textContent = Math.round(speed);
+      if (lastPos && lastTime) {
+        const d = haversine(lastPos.lat, lastPos.lon, lat, lon);
+        totalDistance += d;
+        const dt = (now - lastTime) / 1000;
+        if (speed < LOW_SPEED && dt < 10) lowSpeedSeconds += dt;
+      }
+      lastPos = { lat, lon };
+      lastTime = now;
+      updateUI();
+    }, err => {
+      document.getElementById('status').textContent = '위치 오류: 수동 모드 사용';
+      document.getElementById('manualMode').checked = true;
+      toggleManual();
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+  } else {
+    alert('이 브라우저에서는 위치를 사용할 수 없습니다. 수동 모드를 사용하세요.');
+    document.getElementById('manualMode').checked = true;
+    toggleManual();
+  }
+}
+
+function pause() {
+  if (!running) return;
+  paused = !paused;
+  document.getElementById('status').textContent = paused ? '일시정지' : '운행 중';
+  document.getElementById('status').className = paused ? 'text-lg mt-2 text-yellow-400' : 'text-lg mt-2 text-emerald-400';
+}
+
+function stop() {
+  running = false;
+  paused = false;
+  if (watchId) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  document.getElementById('status').textContent = '도착';
+  document.getElementById('status').className = 'text-lg mt-2 text-red-400';
+  updateUI();
+}
+
+function reset() {
+  stop();
+  totalDistance = 0;
+  lowSpeedSeconds = 0;
+  startTime = null;
+  lastPos = null;
+  lastTime = null;
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = null;
+  document.getElementById('time').textContent = '00:00';
+  document.getElementById('speed').textContent = '0';
+  document.getElementById('status').textContent = '대기 중';
+  document.getElementById('status').className = 'text-lg mt-2 text-emerald-400';
+  updateBase();
+  updateUI();
+}
+
+function toggleManual() {
+  const on = document.getElementById('manualMode').checked;
+  document.getElementById('manualBox').classList.toggle('hidden', !on);
+  if (on) stop();
+  else calcManual();
+}
+
+function calcManual() {
+  if (!document.getElementById('manualMode').checked) return;
+  totalDistance = parseFloat(document.getElementById('manDist').value) || 0;
+  lowSpeedSeconds = (parseFloat(document.getElementById('manTime').value) || 0) * 60;
+  updateUI();
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+updateBase();
+updateUI();
+</script>
+</body>
+</html>
