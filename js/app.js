@@ -259,7 +259,7 @@ function renderPick() {
     !app && ['시계외할증', q.out ? pct(q.out) : '없음'],
     !app && ['시행일', r.since],
     ['대상', [cls().desc, !app && r.area].filter(Boolean).join(', ')],
-    !app && (q.note || r.note) && ['참고', q.check === 'ok' && q.note || r.note],
+    !app && (q.check === 'ok' && q.note || r.note) && ['참고', q.check === 'ok' && q.note || r.note],
     r.big?.off && ['운행 안 함', '모범, 대형 승용'],
   ].filter(Boolean);
   const table = el('table');
