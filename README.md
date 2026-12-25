@@ -29,7 +29,7 @@ GPS는 `https` 주소나 `localhost`에서만 동작합니다.
 
 ## 길안내
 
-목적지 검색은 [Photon](https://photon.komoot.io)과 [Nominatim](https://nominatim.org), 길찾기는 [OSRM](https://project-osrm.org) 공개 서버를 씁니다(자료 © OpenStreetMap contributors). 목적지를 찾으면 검색어와 대략적인 현재 위치가, 길을 찾으면 출발 위치와 목적지가 이 서버들로 갑니다. 목적지를 고르지 않으면 아무것도 보내지 않습니다. 교통 상황은 반영되지 않고, 공개 서버라 느리거나 멈출 수 있습니다. 사용량이 많아지면 직접 운영하는 서버로 바꿔야 합니다.
+목적지 검색은 [Photon](https://photon.komoot.io)과 [Nominatim](https://nominatim.org), 길찾기는 [OSRM](https://project-osrm.org) 공개 서버를 씁니다(자료 © OpenStreetMap contributors). 번지 주소는 국토교통부 [브이월드](https://www.vworld.kr) 검색 API로 찾습니다. 인증키는 `js/nav.js`의 `VWORLD`에 있고, 다른 곳에서 쓰려면 직접 발급받아 바꿔야 합니다. 목적지를 찾으면 검색어와 대략적인 현재 위치가, 길을 찾으면 출발 위치와 목적지가 이 서버들로 갑니다. 목적지를 고르지 않으면 아무것도 보내지 않습니다. 교통 상황은 반영되지 않고, 공개 서버라 느리거나 멈출 수 있습니다. 사용량이 많아지면 직접 운영하는 서버로 바꿔야 합니다.
 
 ## 개발
 

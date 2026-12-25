@@ -7,17 +7,48 @@ async function ask(url) {
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
+// 번지 위치는 국토교통부 브이월드에서 찾는다. 무료 인증키(하루 4만 건)이고, 페이지에서 바로 부르므로 숨길 수 없다
+const VWORLD = '7FA6F7BE-FF70-467C-99F3-ED0B00D5184D';
+
+/** '오남리 100-2번지' → { base: '오남리', lot: '100-2' }. 번지가 없거나 도로명주소이면 null */
+export function lotOf(text) {
+  const m = text.trim().match(/^(.*[가-힣]\d*(?:동|리|가|읍|면))\s*(산)?\s*(\d+)(?:\s*-\s*(\d+))?\s*(?:번지)?$/);
+  return m && { base: m[1], lot: `${m[2] ? '산' : ''}${m[3]}${m[4] ? `-${m[4]}` : ''}` };
+}
+// 브이월드는 다른 사이트에서 읽는 것(CORS)을 막아 두어, 문서에 나온 callback 방식으로 부른다
+function vworld(query) {
+  return new Promise((ok, fail) => {
+    const cb = `vw${Math.random().toString(36).slice(2)}`, tag = document.createElement('script');
+    const end = f => v => { clearTimeout(timer); tag.remove(); delete globalThis[cb]; f(v); };
+    const timer = setTimeout(end(fail), 8000, new Error('timeout'));
+    globalThis[cb] = end(r => ok(r.response));
+    tag.onerror = end(fail);
+    tag.src = `https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=30&page=1&type=address&category=parcel&format=json&key=${VWORLD}&callback=${cb}&query=${encodeURIComponent(query)}`;
+    document.head.append(tag);
+  });
+}
+/** 번지 주소로 찾기. 꼭 맞는 번지, 가까운 곳 차례. 없거나 연결되지 않으면 빈 목록 */
+export async function parcels(query, near, call = vworld) {
+  const r = await call(query).catch(() => null), lot = query.replace(/산\s*/, '산').split(/\s+/).at(-1);
+  return (r?.result?.items ?? []).map(({ address, point }) => {
+    const [, where, town, n] = address.parcel.match(/^(.*?)\s*(\S+) ((?:산 )?\S+)$/) ?? [, '', address.parcel, ''];
+    const x = { name: `${town} ${n}`.trim(), where, lat: +point.y, lon: +point.x };
+    return [(n.replace(' ', '') === lot ? 0 : 1e9) + (near ? haversine(near, x) : 0), x];
+  }).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 8);
+}
 const inKorea = p => p.lat > 33 && p.lat < 38.7 && p.lon > 124.5 && p.lon < 132;
 
 /** 이름이나 주소로 찾기. near가 있으면 가까운 곳부터 */
 export async function search(text, near) {
-  const q = encodeURIComponent(text.trim());
-  const [a, b] = await Promise.allSettled([
+  const lot = lotOf(text), q = encodeURIComponent(lot ? lot.base : text.trim());
+  const [a, b, exact] = await Promise.allSettled([
     ask(`https://photon.komoot.io/api/?q=${q}&limit=8&lang=default&bbox=124.5,33,131.9,38.7${near ? `&lat=${near.lat.toFixed(2)}&lon=${near.lon.toFixed(2)}` : ''}`),
     ask(`https://nominatim.openstreetmap.org/search?q=${q}&format=jsonv2&limit=6&countrycodes=kr&accept-language=ko`),
+    /\d\s*(번지)?$/.test(text) ? parcels(lot ? `${lot.base} ${lot.lot}` : text.trim(), near) : [],
   ]);
+  const found = exact.value;
+  if (lot && found.length) return found.filter(inKorea);
   if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
-  const found = [];
   for (const x of b.value ?? []) {
     const parts = x.display_name.split(', ').filter(s => !/^\d{5}$|대한민국/.test(s));
     // 이름이 동 번호뿐인 건물은 주소를 앞세운다
@@ -30,6 +61,10 @@ export async function search(text, near) {
     if (p.name || where) found.push({ name: p.name || where, where: p.name ? where : '', lat, lon });
   }
   const out = [];
+  if (lot) { // 번지로 찾았으면 이름만 비슷한 가게 따위는 빼고 동·리만 남긴다
+    const town = lot.base.split(/\s+/).at(-1), towns = found.filter(x => x.name === town);
+    if (towns.length) found.splice(0, found.length, ...towns.map(x => ({ ...x, rough: lot.lot })));
+  }
   for (const x of found) if (inKorea(x) && !out.some(y => y.name === x.name && (y.where === x.where || haversine(x, y) < 300))) out.push(x);
   return out.slice(0, 8);
 }

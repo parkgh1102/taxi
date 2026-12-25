@@ -48,3 +48,15 @@ test('기기가 방향을 주지 않으면 흔들려도 앞을 향한다', async
   assert.ok(Math.abs(h) < 40);
   assert.equal(c.push({ ...pos(118, 30), speed: 0, heading: null }), h); // 서 있을 때는 그대로
 });
+test('번지를 떼어 내고, 도로명주소는 그대로 둔다', async () => {
+  const { lotOf, parcels } = await import('../js/nav.js');
+  assert.deepEqual(lotOf('경기도 남양주시 오남읍 오남리 100번지'), { base: '경기도 남양주시 오남읍 오남리', lot: '100' });
+  assert.deepEqual(lotOf('세종로 1-68'), null);
+  assert.deepEqual(lotOf('매산로1가 18-2'), { base: '매산로1가', lot: '18-2' });
+  assert.deepEqual(lotOf('오남리 산 10'), { base: '오남리', lot: '산10' });
+  for (const t of ['세종대로 110', '강남대로65길 12', '강남역', '오남리', '역삼동']) assert.equal(lotOf(t), null, t);
+  const item = { address: { parcel: '경기도 남양주시 오남읍 오남리 100', bldnm: '' }, point: { x: '127.2', y: '37.7' } };
+  assert.deepEqual(await parcels('오남리 100', null, async () => ({ status: 'OK', result: { items: [{ ...item, address: { parcel: '경기도 남양주시 오남읍 오남리 산 100-1' } }, item] } })).then(x => x.slice(0, 1)), [{ name: '오남리 100', where: '경기도 남양주시 오남읍', lat: 37.7, lon: 127.2 }]);
+  assert.deepEqual(await parcels('x', null, async () => ({ status: 'NOT_FOUND' })), []);
+  assert.deepEqual(await parcels('x', null, async () => { throw new Error(); }), []);
+});

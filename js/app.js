@@ -204,7 +204,7 @@ $('destForm').onsubmit = async e => {
   let list;
   try { list = await search(text, spotNow); } catch { list = null; }
   if ($('destIn').value.trim() !== text) return;
-  $('destMsg').textContent = !list ? '검색 서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' : list.length ? '' : '찾지 못했습니다. 건물이나 역 이름, 도로명 주소로 찾아 보세요.';
+  $('destMsg').textContent = !list ? '검색 서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' : list[0]?.rough ? `${list[0].rough}번지의 위치는 찾지 못했습니다. 아래는 동네 가운데 자리이니, 정확히 가려면 도로명주소나 가까운 건물 이름으로 찾아 주세요.` : list.length ? '' : '찾지 못했습니다. 건물이나 역 이름, 도로명 주소로 찾아 보세요.';
   $('destList').replaceChildren(...(list ?? []).map(x => {
     const li = el('li'), b = el('button', '', { type: 'button', onclick: () => { setGoal({ name: x.name, lat: x.lat, lon: x.lon }); $('dDest').close(); } });
     b.append(el('b', x.name), el('small', x.where)); li.append(b); return li;
