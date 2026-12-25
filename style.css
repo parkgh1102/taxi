@@ -1,6 +1,7 @@
-/* 낮: 꽃담황토색. 할증이 붙으면 body.night로 뒤집힌다. */
-:root{--paint:#e8952f;--ink:#1d130a;--soft:#1d130acc;--rule:#1d130a4d;--desk:#fff;--deskInk:#1d130a;--mute:#6b5d50;--key:#f3ece4;--go:#1d130a;--goInk:#fff;--red:#c4210f;color-scheme:light}
-body.night{--paint:#17100b;--ink:#ffab45;--soft:#ffab45d9;--rule:#ffab4552;--desk:#241a13;--deskInk:#f8ebdc;--mute:#c0ab97;--key:#382a20;--go:#ffab45;--goInk:#1d130a;--red:#ff6a52;color-scheme:dark}
+/* 낮: 고속도로 표지판 초록. 해가 지면 html.dark, 할증이 붙으면 body.hot(노랑 숫자). */
+:root{--paint:#00714e;--ink:#fff;--soft:#ffffffd9;--hot:#ffe14d;--desk:#fff;--deskInk:#10241c;--mute:#53665d;--key:#e9f1ed;--go:#10241c;--goInk:#fff;--red:#c4210f;color-scheme:light}
+:root.dark{--paint:#0a1310;--ink:#6fe0a9;--soft:#6fe0a9d9;--desk:#121d19;--deskInk:#e4f1ea;--mute:#9cb3a8;--key:#22332c;--go:#6fe0a9;--goInk:#0a1f16;--red:#ff6a52;color-scheme:dark}
+body.hot :is(.read,.track,#sur){--ink:var(--hot);color:var(--ink)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--desk);color:var(--deskInk);font:16px/1.5 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-tap-highlight-color:transparent}
@@ -9,6 +10,7 @@ button,input{font:inherit;color:inherit}
 button{border:0;background:var(--key);border-radius:10px;min-height:48px;padding:8px 16px;cursor:pointer;touch-action:manipulation}
 button:active{filter:brightness(.92)}
 :focus-visible{outline:3px solid #1467d8;outline-offset:2px}
+.meter :focus-visible{outline-color:var(--ink)}
 [hidden]{display:none!important}
 i{font-style:normal}
 
@@ -24,7 +26,8 @@ main{min-height:100%;display:grid;grid-template-rows:1fr auto}
 
 .read{flex:1;display:flex;flex-direction:column;justify-content:center;padding-block:10px}
 .sign{align-self:flex-start;font-weight:700;font-size:20px;line-height:1;padding:9px 14px;border-radius:6px;background:var(--ink);color:var(--paint)}
-.sign.free{background:#1d130a;color:#ff5a3c}
+.sign.free{background:#0a1310;color:#ff5a3c}
+.dark .sign.free{background:var(--key);color:#ff7a62}
 .fare{display:flex;align-items:baseline;gap:8px;font-weight:700;margin-top:10px}
 .fare output{font:800 min(40vw,270px)/.8 "Sofia Sans Extra Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.01em;padding-top:.08em}
 .fare.d6 output{font-size:min(31vw,215px)}.fare.d7 output{font-size:min(26vw,180px)}
@@ -68,9 +71,9 @@ main{min-height:100%;display:grid;grid-template-rows:1fr auto}
 .main{flex:2;min-height:68px;font-size:25px;font-weight:700;background:var(--go);color:var(--goInk)}
 .main.stop{background:var(--red);color:var(--desk)}
 .side{flex:1;font-weight:700}
-nav{display:grid;grid-template-columns:repeat(3,1fr)}
+nav{display:grid;grid-template-columns:repeat(4,1fr)}
 button:disabled{opacity:.45;cursor:default}
-nav button{background:none;padding:8px 4px;color:var(--mute);font-weight:500}
+nav button{background:none;padding:8px 2px;white-space:nowrap;color:var(--mute);font-weight:500}
 
 dialog{border:0;padding:0 20px max(20px,env(safe-area-inset-bottom));width:min(560px,100%);max-width:none;max-height:88dvh;margin:auto auto 0;border-radius:18px 18px 0 0;background:var(--desk);color:var(--deskInk);overflow-y:auto}
 dialog::backdrop{background:#0009}
@@ -119,6 +122,6 @@ input{width:128px;min-height:46px;border:1.5px solid var(--mute);border-radius:8
   dialog{margin:auto;border-radius:18px}
 }
 @media (min-width:700px) and (min-height:640px) and (orientation:landscape){.stats dd{font-size:46px}.stats #sur.none{font-size:28px;line-height:48px}.stats i{font-size:22px}.adds button{min-height:68px}}
-@media (orientation:landscape) and (max-height:480px){.track{height:56px;margin-bottom:8px}.horse{width:66px}.read{padding-block:4px}.fare output,.fare.d6 output,.fare.d7 output{font-size:min(19vw,38vh)}.sign{font-size:15px;padding:6px 10px}.read{position:relative}.parts{position:absolute;top:8px;left:112px;margin:0;font-size:14px}.main{min-height:62px;font-size:24px}.adds button{min-height:44px;padding-block:6px}.desk{gap:7px;padding-block:8px}}
+@media (orientation:landscape) and (max-height:480px){.track{height:56px;margin-bottom:8px}.horse{width:66px}.read{padding-block:4px}.fare output,.fare.d6 output,.fare.d7 output{font-size:min(19vw,38vh)}.sign{font-size:15px;padding:6px 10px}.read{position:relative}.parts{position:absolute;top:8px;left:112px;margin:0;font-size:14px}.main{min-height:62px;font-size:24px}.adds button{min-height:44px;padding-block:6px}.desk{gap:7px;padding-block:8px}nav button{font-size:14px}}
 @media (orientation:portrait) and (max-height:700px){.fare output{font-size:min(37vw,150px)}.fare.d6 output{font-size:min(31vw,135px)}.track{height:70px}.horse{width:80px}}
 @media (prefers-reduced-motion:reduce){.leg,.body,.tail,.fare.up output{animation:none}.horse,.meter{transition:none}}

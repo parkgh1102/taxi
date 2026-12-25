@@ -52,8 +52,9 @@ function render() {
   const sign = !trip ? '빈차' : trip.state === 'done' ? '지불' : trip.state === 'pause' ? '일시정지' : s > 0 ? '할증' : '주행';
   $('sign').textContent = trip?.sim ? `시험 ${sign}` : sign;
   $('sign').classList.toggle('free', !trip);
-  document.body.classList.toggle('night', s > 0);
-  document.querySelector('meta[name=theme-color]').content = s > 0 ? '#17100b' : '#e8952f';
+  document.body.classList.toggle('hot', s > 0);
+  taxiTheme.apply(set.theme);
+  $('themeBtn').textContent = `화면 ${{ day: '낮', night: '밤' }[set.theme] ?? '자동'}`;
 
   const kmh = running() ? (sim ? sim.kmh : tracker.s.speed * 3.6) : 0;
   $('dist').textContent = ((ride?.dist ?? 0) / 1000).toFixed(2);
@@ -330,6 +331,7 @@ $('main').onclick = () => !trip ? start() : trip.state === 'done' ? reset() : fi
 $('pause').onclick = pause;
 $('simBtn').onclick = simulate;
 $('histBtn').onclick = showHist;
+$('themeBtn').onclick = () => { set.theme = { auto: 'day', day: 'night' }[set.theme ?? 'auto'] ?? 'auto'; save('taxi.set', set); render(); };
 $('histClear').onclick = () => { if (confirm('운행 기록을 모두 지울까요?')) { save('taxi.hist', []); $('dHist').close(); } };
 $('share').onclick = share;
 $('resume').onclick = resume;
