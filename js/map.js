@@ -48,7 +48,8 @@ const ROADS = /^(motorway|trunk|primary|secondary|tertiary|minor|service)/;
 
 export class RideMap {
   /** el: 지도 칸, back: '내 위치' 버튼, msg: 안내 문구 */
-  constructor({ el, back, msg }) {
+  constructor({ el, back, msg, view }) {
+    this.flat = view ? view === '2d' : calm.matches;
     Object.assign(this, { el, back, msg, path: [], trail: [], marks: [], follow: true, glide: new Glide() });
     back.onclick = () => { this.follow = true; this.zoom = null; back.hidden = true; this.blend(); this.run(); };
     addEventListener('online', () => { if (this.on && !this.map) this.show(this.path); });
@@ -66,7 +67,7 @@ export class RideMap {
       map = new gl.Map({ container: this.el, style: look, center: [127.9, 36.4], zoom: 6, maxPitch: 60, attributionControl: false, fadeDuration: 150,
         locale: { 'NavigationControl.ZoomIn': '확대', 'NavigationControl.ZoomOut': '축소', 'AttributionControl.ToggleAttribution': '지도 출처' } });
     } catch { return this.fail(); } // WebGL을 못 쓰는 기기
-    this.map = map; this.gl = gl;
+    this.map = map; this.gl = gl; this.look(this.flat);
     map.addControl(new gl.AttributionControl({ compact: false }), 'bottom-right');
     map.addControl(new gl.NavigationControl({ showCompass: false }), 'top-right');
     map.scrollZoom.enable({ around: 'center' }); map.touchZoomRotate.enable({ around: 'center' });
@@ -87,6 +88,13 @@ export class RideMap {
     }).observe(root, { attributes: true, attributeFilter: ['class'] });
     if (this.to) this.guide(this.way, this.to); // 지도보다 길을 먼저 찾은 경우
     this.redraw();
+  }
+  /** 2D는 위에서 내려다보고 3D는 비스듬히 본다 */
+  look(flat) {
+    this.flat = flat;
+    if (!this.map) return;
+    this.map.touchPitch[flat ? 'disable' : 'enable']();
+    if (this.follow) { this.blend(); this.run(); } else this.map.easeTo({ pitch: flat ? 0 : 50, duration: calm.matches ? 0 : 600 });
   }
   fail() { this.msg.textContent = '지도를 불러오지 못했습니다. 요금은 그대로 계산됩니다.'; }
 
@@ -201,10 +209,10 @@ export class RideMap {
     if (!g.still || this.from) this.run(); else this.ink();
   }
 
-  /** 진행 방향이 위로 오게 비스듬히 내려다본다. 빠를수록 멀리 본다 */
+  /** 진행 방향이 위로 오게 내려다본다. 빠를수록 멀리 본다 */
   aim(g, now) {
     const auto = Math.max(13, 16.4 - Math.log2(Math.max(1, g.v / 15)));
-    const to = { center: [g.lon, g.lat], zoom: this.zoom ?? auto, bearing: calm.matches ? 0 : g.turn, pitch: calm.matches ? 0 : 50 };
+    const to = { center: [g.lon, g.lat], zoom: this.zoom ?? auto, bearing: calm.matches ? 0 : g.turn, pitch: this.flat ? 0 : 50 };
     const f = this.from;
     if (f) {
       const k = Math.min(1, (now - f.t) / 700), e = 1 - (1 - k) ** 3, mix = (a, b) => a + (b - a) * e;

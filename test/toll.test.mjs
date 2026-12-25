@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TollBook } from '../js/toll.js';
-import { ROAD } from '../js/demo.js';
+import { ROAD } from './road.js';
 
 const data = JSON.parse(readFileSync(new URL('../js/tolls.json', import.meta.url)));
 const gate = name => data.gates.find(g => g.name === name);
@@ -64,7 +64,7 @@ test('부산 산성터널은 평일 출퇴근 시간에 무료', () => {
   assert.equal(cross(new TollBook(data), '산성', Date.parse('2026-12-26T08:00:00+09:00'), 3)[0].won, 1500);
 });
 
-test('시험 주행 길에서는 인천공항 요금소만 한 번 지난다', () => {
+test('서울역~인천공항 길에서는 인천공항 요금소만 한 번 지난다', () => {
   const b = new TollBook(data), got = [];
   ROAD.forEach(([lat, lon], i) => { const e = b.move({ lat, lon, t: NOON + i * 5000 }, i * 90); if (e) got.push(e); });
   assert.deepEqual(got, [{ type: 'paid', name: '인천공항', won: 3200 }]);
