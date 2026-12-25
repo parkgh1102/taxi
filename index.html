@@ -55,6 +55,7 @@
   <section class="map" aria-label="지도">
     <div id="map"></div>
     <p id="mapMsg" class="mapMsg" role="status"></p>
+    <button id="guide" class="guide" aria-haspopup="dialog"><span id="guideTurn" class="turn" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 L20 12 H15 V21 H9 V12 H4Z"/></svg></span><span><b id="guideMain">목적지</b><small id="guideSub">길안내 받기</small></span></button>
     <button id="mapBack" class="solid" hidden>내 위치</button>
   </section>
 
@@ -71,6 +72,7 @@
       <button id="main" class="main">출발</button>
     </div>
     <nav>
+      <button id="destBtn" aria-haspopup="dialog">목적지</button>
       <button id="estBtn">예상 요금</button>
       <button id="histBtn">운행 기록</button>
       <button id="simBtn">시험 주행</button>
@@ -107,6 +109,15 @@
   <label class="line">금액 입력<span><input id="tollIn" type="number" inputmode="numeric" min="0" step="100">원</span></label>
   <div class="row"><button id="tollAdd" class="solid">더하기</button></div>
   <p class="hint">운행 중 요금소를 지나면 승용차(1종) 평일 요금이 자동으로 더해집니다. 실제로 낸 금액과 다르면 지우고 직접 더하세요. 통행료에는 할증이 붙지 않습니다.</p>
+</dialog>
+
+<dialog id="dDest" aria-labelledby="tDest">
+  <form method="dialog"><h2 id="tDest">목적지</h2><button class="x" aria-label="닫기">닫기</button></form>
+  <div id="destNow" class="destNow" hidden><b id="destName"></b><button id="destStop">안내 끝내기</button></div>
+  <form id="destForm" class="find" role="search"><input id="destIn" autofocus type="search" enterkeyhint="search" autocomplete="off" placeholder="장소 이름이나 주소" aria-label="장소 이름이나 주소"><button class="solid">찾기</button></form>
+  <p id="destMsg" class="hint" role="status"></p>
+  <ul class="list places" id="destList"></ul>
+  <p class="hint">검색어와 현재 위치, 목적지가 OpenStreetMap 계열 공개 서버(Photon, Nominatim, OSRM)로 전달됩니다. 교통 상황과 실시간 통제는 반영되지 않습니다.</p>
 </dialog>
 
 <dialog id="dMore" aria-labelledby="tMore">

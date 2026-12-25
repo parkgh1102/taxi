@@ -69,3 +69,21 @@ test('시험 주행 길에서는 인천공항 요금소만 한 번 지난다', (
   ROAD.forEach(([lat, lon], i) => { const e = b.move({ lat, lon, t: NOON + i * 5000 }, i * 90); if (e) got.push(e); });
   assert.deepEqual(got, [{ type: 'paid', name: '인천공항', won: 3200 }]);
 });
+
+test('본선에 붙은 진출입로는 느리고 가까울 때만 센다', () => {
+  const data = { gates: [{ name: '가', id: 0, at: [], slim: [37, 127] }], rows: ['00'] };
+  const pass = (side, mps) => { // 남북으로 달리며 요금소에서 side(m)만큼 떨어져 지난다
+    const b = new TollBook(data); let hit = null;
+    for (let i = -40; i <= 40; i++) hit = b.move({ lat: 37 + i * mps / 111195, lon: 127 + side / 88800, t: 1e12 + i * 1000 }, (i + 40) * mps) ?? hit;
+    return hit?.name;
+  };
+  assert.equal(pass(3, 11), '가');
+  assert.equal(pass(27, 11), undefined);
+  assert.equal(pass(3, 28), undefined);
+});
+test('달린 거리에 비해 요금이 너무 크면 더하지 않고 새로 들어온 것으로 본다', () => {
+  const data = { gates: [{ name: '가', id: 0, at: [37, 127] }, { name: '나', id: 1, at: [37.5, 127] }], rows: ['003l', '3l00'] }; // 12,900원, 56km
+  const b = new TollBook(data), out = [];
+  for (let i = -5; i < 2300; i++) { const e = b.move({ lat: 37 + i * 25 / 111195, lon: 127, t: 1e12 + i * 1000 }, (i + 5) * 25); if (e) out.push(e.type); }
+  assert.deepEqual(out, ['enter', 'enter']);
+});

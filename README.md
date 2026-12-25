@@ -4,6 +4,7 @@ GPS로 전국 택시 요금을 계산하는 웹 미터기입니다. 설치나 �
 
 - 17개 시·도 요금 (경기는 표준형·가형·나형), 중형·모범·대형·대형승합·고급
 - 심야할증 자동 적용, 시계외·복합할증, 통행료, 호출료, 탄력배수
+- 목적지를 찾아 길과 다음 회전, 남은 거리를 안내
 - 요금소를 지나면 통행료를 자동으로 더하고, 달리는 위치와 지나온 길을 지도에 표시
 - 새로고침해도 운행이 이어지고, 신호가 끊긴 구간은 직선거리로 연결
 - 영수증, 운행 기록(기기에만 저장), 예상 요금, 시험 주행
@@ -20,9 +21,15 @@ GPS는 `https` 주소나 `localhost`에서만 동작합니다.
 
 - 구간 요금: 한국도로공사 통행요금조회(2026-06-30, 공공데이터포털). 평일 기준이라 주말 할증과 명절 면제는 반영하지 않습니다.
 - 민자·시내 유료도로 요금: 운영사 안내, 지자체 발표, 언론 보도에서 모은 값이며 요금소마다 `won`에 적혀 있습니다.
-- 요금소 위치: © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). 위치를 확인하지 못한 요금소는 빠져 있어 직접 더해야 합니다.
+- 요금소 위치: © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). 요금소가 지도에 없는 나들목은 진출입로가 일반 도로와 만나는 곳을 씁니다. `slim`은 본선에 붙어 있어 더 좁게 판정하는 지점입니다. 위치를 확인하지 못한 요금소는 빠져 있어 직접 더해야 합니다.
 
-지도는 OpenStreetMap 타일과 Leaflet을 씁니다. 지도를 띄우면 보고 있는 구역의 타일 요청이 OpenStreetMap 서버로 갑니다.
+지도는 MapLibre GL JS와 [OpenFreeMap](https://openfreemap.org)(자료 © OpenStreetMap contributors)을 씁니다. 키는 필요 없습니다. 지도를 띄우면 보고 있는 구역의 요청이 OpenFreeMap 서버로 갑니다. GPS 위치 사이는 `js/glide.js`가 이어 그립니다.
+
+화살표는 `js/snap.js`가 가까운 도로 위로 옮겨 그립니다. 거리와 진행 방향으로 고르므로 고가 아래처럼 나란한 도로에서는 옆길에 붙을 수 있습니다. 화면에만 쓰고, 요금과 통행료는 원래 GPS 위치로 계산합니다.
+
+## 길안내
+
+목적지 검색은 [Photon](https://photon.komoot.io)과 [Nominatim](https://nominatim.org), 길찾기는 [OSRM](https://project-osrm.org) 공개 서버를 씁니다(자료 © OpenStreetMap contributors). 목적지를 찾으면 검색어와 대략적인 현재 위치가, 길을 찾으면 출발 위치와 목적지가 이 서버들로 갑니다. 목적지를 고르지 않으면 아무것도 보내지 않습니다. 교통 상황은 반영되지 않고, 공개 서버라 느리거나 멈출 수 있습니다. 사용량이 많아지면 직접 운영하는 서버로 바꿔야 합니다.
 
 ## 개발
 

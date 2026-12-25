@@ -3,6 +3,8 @@ import { nightRate, surcharge, startRide, advance, progress, bill } from './mete
 import { Tracker, haversine } from './gps.js';
 import { TollBook } from './toll.js';
 import { RideMap } from './map.js';
+import { search, route, Guide } from './nav.js';
+import { Heading } from './snap.js';
 
 const $ = id => document.getElementById(id);
 const won = n => Math.round(n).toLocaleString('ko-KR');
@@ -100,7 +102,7 @@ async function openRoad() {
   try { tollData ??= await (await fetch('js/tolls.json')).json(); } catch { return; } // 못 받으면 직접 더하는 방식으로 쓴다
   if (trip && !tollBook) { tollBook = new TollBook(tollData, trip.toll); trip.toll = tollBook.s; }
 }
-function closeRoad() { tollBook = null; map.hide(); tollSay(); }
+function closeRoad() { tollBook = null; map.hide(); tollSay(); guideOff(); }
 function tollSay(text, item) {
   clearTimeout(tollTimer);
   $('tollMsg').hidden = !text;
@@ -111,7 +113,7 @@ function tollSay(text, item) {
 }
 /** 받아들인 위치마다 불린다 */
 function place(p) {
-  map.move(p);
+  map.move(p, p.age, lead(p));
   const e = tollBook?.move(p, trip.ride.dist);
   if (e?.type === 'enter') tollSay(`${e.name} 요금소 통과. 나갈 때 통행료를 계산합니다.`);
   else if (e) {
@@ -122,6 +124,75 @@ function place(p) {
   }
 }
 
+/* ---------- 목적지·길안내 ---------- */
+let goal = null, guide = null, asked = 0, asking = false, spotNow = null, compass = new Heading(); // goal: 출발 전에 고른 목적지
+const far = m => m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${Math.max(10, Math.round(m / 10) * 10)}m`;
+const span = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간 ${m % 60}분`; };
+function guideSay(main, sub, turn) {
+  $('guideMain').textContent = main; $('guideSub').textContent = sub;
+  $('guideTurn').hidden = turn == null;
+  $('guide').classList.toggle('on', turn != null);
+  if (turn != null) $('guideTurn').firstElementChild.style.transform = `rotate(${turn}deg)`;
+}
+function guideOff() { guide = null; asked = 0; map.guide(null); guideSay('목적지', '길안내 받기'); }
+/** 위치마다 불린다. 안내하는 길 위의 자리를 돌려준다 */
+function lead(p) {
+  const to = trip.dest;
+  p.dir = compass.push(p);
+  spotNow = { lat: p.lat, lon: p.lon, dir: p.dir };
+  if (!to) return null;
+  const g = guide?.move(p, spotNow.dir);
+  if (!guide || (g.lost && !trip.sim)) findWay(p, spotNow.dir);
+  if (!g) return null;
+  if (g.left < 40) { trip.dest = null; guide = null; map.guide(null); guideSay('목적지 근처입니다', '다른 목적지 고르기'); return null; }
+  if (g.lost) guideSay('길을 벗어났습니다', '다시 찾는 중');
+  else guideSay(g.next ? `${far(g.next.dist)} ${g.next.text}` : `${far(g.left)} 직진`, [g.next?.road, `남은 거리 ${far(g.left)}, 약 ${span(g.secs)}`].filter(Boolean).join(' · '), g.next?.turn ?? 0);
+  return g;
+}
+async function findWay(p, dir) {
+  if (asking || Date.now() - asked < 15000) return;
+  asking = true; asked = Date.now();
+  const to = trip.dest, ride = trip.ride;
+  if (!guide) guideSay('길 찾는 중', to.name);
+  try {
+    const r = await route(p, to, dir);
+    if (trip?.ride !== ride || trip.dest !== to || trip.state === 'done') return;
+    guide = new Guide(r); map.guide(r.line, to);
+    guideSay(far(r.dist), `${to.name}까지 약 ${span(r.secs)}`);
+  } catch { if (trip?.dest === to) guideSay('길을 찾지 못했습니다', '잠시 뒤 다시 찾습니다'); }
+  finally { asking = false; }
+}
+function setGoal(x) {
+  if (trip && trip.state !== 'done') {
+    trip.dest = x; guideOff();
+    if (x) { guideSay('길 찾는 중', x.name); if (spotNow) findWay(spotNow, spotNow.dir); }
+    persist();
+  } else goal = x;
+  $('destBtn').textContent = goal ? '목적지 있음' : '목적지';
+}
+function openDest() {
+  const x = trip && trip.state !== 'done' ? trip.dest : goal;
+  $('destNow').hidden = !x; $('destName').textContent = x?.name ?? '';
+  $('destMsg').textContent = ''; $('destList').replaceChildren(); $('destIn').value = '';
+  $('dDest').showModal();
+}
+$('guide').onclick = $('destBtn').onclick = openDest;
+$('destStop').onclick = () => { setGoal(null); $('dDest').close(); };
+$('destForm').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('destIn').value.trim();
+  if (!text) { $('destMsg').textContent = '찾을 곳을 입력하세요.'; return; }
+  $('destMsg').textContent = '찾는 중'; $('destList').replaceChildren();
+  let list;
+  try { list = await search(text, spotNow); } catch { list = null; }
+  if ($('destIn').value.trim() !== text) return;
+  $('destMsg').textContent = !list ? '검색 서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.' : list.length ? '' : '찾지 못했습니다. 건물이나 역 이름, 도로명 주소로 찾아 보세요.';
+  $('destList').replaceChildren(...(list ?? []).map(x => {
+    const li = el('li'), b = el('button', '', { type: 'button', onclick: () => { setGoal({ name: x.name, lat: x.lat, lon: x.lon }); $('dDest').close(); } });
+    b.append(el('b', x.name), el('small', x.where)); li.append(b); return li;
+  }));
+};
+
 /* ---------- 운행 ---------- */
 function onMove({ d, dt, end }) {
   if (!running()) return;
@@ -131,7 +202,9 @@ function begin(isSim) {
   applyRate();
   const t = isSim ? sim.t : Date.now();
   trip = { state: 'run', sim: isSim, label: label(), rate, opts, ride: startRide(rate, t, { extra: opts.extra }), elapsed: 0, seen: t, path: [], toll: undefined };
-  opts = freshOpts();
+  opts = freshOpts(); spotNow = null; compass = new Heading();
+  if (isSim) trip.dest = { name: '인천공항 1터미널', lat: 37.44702, lon: 126.45121 };
+  else trip.dest = goal;
   tracker = new Tracker(onMove);
   last = null;
   notice();
@@ -159,14 +232,14 @@ function listen() {
     const t = Math.abs(Date.now() - timestamp) < 10000 ? timestamp : Date.now();
     const ok = tracker.fix({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: c.speed, t });
     $('gps').textContent = ok || c.accuracy <= 60 ? `GPS 오차 ${Math.round(c.accuracy)}m` : `GPS 약함 ${Math.round(c.accuracy)}m`;
-    if (ok) { notice(); if (running()) place({ lat: c.latitude, lon: c.longitude, t }); }
+    if (ok) { notice(); if (running()) place({ lat: c.latitude, lon: c.longitude, t, speed: c.speed, heading: c.heading, age: Math.max(0, Date.now() - t) }); }
     render();
   }, e => {
     $('gps').textContent = 'GPS 끊김';
     notice(GPS_ERR[e.code]);
     if (e.code === 1) {
       unlisten();
-      if (trip && trip.ride.dist === 0 && trip.elapsed < 60) { opts = trip.opts; trip = null; closeRoad(); persistNone(); applyRate(); }
+      if (trip && trip.ride.dist === 0 && trip.elapsed < 60) { opts = trip.opts; const x = trip.dest; trip = null; setGoal(x); closeRoad(); persistNone(); applyRate(); }
       else if (trip) trip.state = 'pause';
       render();
     }
@@ -180,7 +253,7 @@ async function stayAwake() {
 }
 document.addEventListener('visibilitychange', stayAwake);
 
-function start() { begin(false); if (!listen()) { opts = trip.opts; trip = null; closeRoad(); applyRate(); } else { stayAwake(); persist(); } render(); }
+function start() { begin(false); if (!listen()) { opts = trip.opts; trip = null; closeRoad(); applyRate(); } else { goal = null; $('destBtn').textContent = '목적지'; stayAwake(); persist(); } render(); }
 function pause() {
   if (running()) {
     trip.state = 'pause'; unlisten(); $('gps').textContent = trip.sim ? '시험 주행' : 'GPS 쉼';
@@ -199,7 +272,7 @@ function finish() {
   if (sim) { clearInterval(sim.timer); sim = null; }
   else save('taxi.hist', [record(), ...load('taxi.hist', [])].slice(0, 50));
   $('gps').textContent = 'GPS 대기';
-  persistNone(); tollSay(); render(); map.whole(); showBill(record());
+  persistNone(); tollSay(); render(); guideOff(); map.whole(); showBill(record());
 }
 // 도착을 잘못 눌렀을 때 되돌린다. 멈춘 사이의 거리와 시간도 이어서 센다
 function resume() {
@@ -221,16 +294,14 @@ async function simulate() {
   $('gps').textContent = '시험 주행 15배속';
   sim.timer = setInterval(() => {
     if (!running()) return;
-    for (let i = 0; i < 3; i++) {
-      const phase = sim.n++ % 150, goal = sim.i >= ROAD.length - 1 ? 0 : sim.n > 600 ? 95 : phase < 85 ? 58 : phase < 110 ? 12 : phase < 125 ? 0 : 40;
-      sim.kmh += Math.max(-9, Math.min(6, goal - sim.kmh));
-      sim.t += 1000; trip.elapsed++;
-      onMove({ d: sim.kmh / 3.6, dt: 1, end: sim.t });
-      const at = along(ROAD, sim.kmh / 3.6);
-      if (at) place({ ...at, t: sim.t });
-    }
+    const phase = sim.n++ % 150, goal = sim.i >= ROAD.length - 1 ? 0 : sim.n > 600 ? 95 : phase < 85 ? 58 : phase < 110 ? 12 : phase < 125 ? 0 : 40;
+    sim.kmh += Math.max(-9, Math.min(6, goal - sim.kmh));
+    sim.t += 1000; trip.elapsed++;
+    onMove({ d: sim.kmh / 3.6, dt: 1, end: sim.t });
+    const at = along(ROAD, sim.kmh / 3.6);
+    if (at) place({ ...at, t: sim.t });
     render();
-  }, 200);
+  }, 1000 / 15);
 }
 
 /** 시험 주행 길을 d(m)만큼 나아간 자리 */
