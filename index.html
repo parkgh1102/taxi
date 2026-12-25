@@ -52,7 +52,14 @@
     </dl>
   </section>
 
+  <section class="map" aria-label="지도">
+    <div id="map"></div>
+    <p id="mapMsg" class="mapMsg" role="status"></p>
+    <button id="mapBack" class="solid" hidden>내 위치</button>
+  </section>
+
   <section class="desk" aria-label="조작">
+    <p id="tollMsg" class="tollMsg" role="status" hidden><span></span><button id="tollNo">취소</button></p>
     <p id="notice" class="notice" role="alert" hidden></p>
     <div class="adds">
       <button id="out" aria-pressed="false"><b>시계외</b><small id="outRate"></small></button>
@@ -95,10 +102,11 @@
 <dialog id="dToll" aria-labelledby="tToll">
   <form method="dialog"><h2 id="tToll">통행료</h2><button class="x" aria-label="닫기">닫기</button></form>
   <p class="big"><output id="tollBig">0</output>원</p>
+  <ul class="list" id="tollList"></ul>
   <div class="keys" id="tollKeys"></div>
   <label class="line">금액 입력<span><input id="tollIn" type="number" inputmode="numeric" min="0" step="100">원</span></label>
-  <div class="row"><button id="tollUndo">마지막 취소</button><button id="tollAdd" class="solid">더하기</button></div>
-  <p class="hint">요금소에서 낸 금액을 그대로 더하세요. 통행료에는 할증이 붙지 않습니다.</p>
+  <div class="row"><button id="tollAdd" class="solid">더하기</button></div>
+  <p class="hint">운행 중 요금소를 지나면 승용차(1종) 평일 요금이 자동으로 더해집니다. 실제로 낸 금액과 다르면 지우고 직접 더하세요. 통행료에는 할증이 붙지 않습니다.</p>
 </dialog>
 
 <dialog id="dMore" aria-labelledby="tMore">

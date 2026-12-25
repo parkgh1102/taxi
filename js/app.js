@@ -1,6 +1,8 @@
 import { REGIONS, CLASSES, CHECKED, getRate, isOff } from './rates.js';
 import { nightRate, surcharge, startRide, advance, progress, bill } from './meter.js';
-import { Tracker } from './gps.js';
+import { Tracker, haversine } from './gps.js';
+import { TollBook } from './toll.js';
+import { RideMap } from './map.js';
 
 const $ = id => document.getElementById(id);
 const won = n => Math.round(n).toLocaleString('ko-KR');
@@ -18,7 +20,7 @@ let rate, tracker, watch = null, wake = null, sim = null, last = null, paid = In
 const freshOpts = () => ({ out: false, extra: 0, tolls: [], call: 0, surge: 1 });
 let opts = freshOpts();
 const o = () => trip?.opts ?? opts;
-const sumTolls = () => o().tolls.reduce((a, b) => a + b, 0);
+const sumTolls = () => o().tolls.reduce((a, b) => a + b.won, 0);
 const now = () => sim ? sim.t : Date.now();
 const running = () => trip?.state === 'run';
 
@@ -76,10 +78,11 @@ function render() {
   $('out').setAttribute('aria-pressed', o().out);
   $('out').disabled = !rate.out;
   $('outRate').textContent = rate.out ? `${o().out ? '적용 중' : '끔'} · ${pct(rate.out)}` : '해당 없음';
-  $('tollSum').textContent = sumTolls() ? `${won(sumTolls())}원` : '추가';
+  $('tollSum').textContent = sumTolls() ? `${won(sumTolls())}원` : trip && tollBook ? '자동' : '추가';
   $('moreSum').textContent = [o().extra && pct(o().extra), o().call && `${won(o().call)}원`, rate.surge && o().surge !== 1 && `${o().surge}배`].filter(Boolean).join(' · ') || '설정';
 
   const live = running() || trip?.state === 'pause';
+  document.body.classList.toggle('live', !!trip);
   $('main').textContent = !trip ? '출발' : live ? '도착' : '새 운행';
   $('main').classList.toggle('stop', live);
   $('pause').hidden = !live;
@@ -87,6 +90,37 @@ function render() {
   $('simBtn').disabled = live;
 }
 function notice(msg) { $('notice').textContent = msg ?? ''; $('notice').hidden = !msg; }
+
+/* ---------- 지도·통행료 자동 ---------- */
+const map = new RideMap({ el: $('map'), back: $('mapBack'), msg: $('mapMsg') });
+let tollData = null, tollBook = null, tollTimer, savedAt = 0;
+async function openRoad() {
+  render(); // 지도 칸이 먼저 펼쳐져야 크기를 잰다
+  map.show(trip.path);
+  try { tollData ??= await (await fetch('js/tolls.json')).json(); } catch { return; } // 못 받으면 직접 더하는 방식으로 쓴다
+  if (trip && !tollBook) { tollBook = new TollBook(tollData, trip.toll); trip.toll = tollBook.s; }
+}
+function closeRoad() { tollBook = null; map.hide(); tollSay(); }
+function tollSay(text, item) {
+  clearTimeout(tollTimer);
+  $('tollMsg').hidden = !text;
+  $('tollMsg').firstElementChild.textContent = text ?? '';
+  $('tollNo').hidden = !item;
+  $('tollNo').onclick = () => { dropToll(item); tollSay(); };
+  if (text) tollTimer = setTimeout(tollSay, item ? 20000 : 8000);
+}
+/** 받아들인 위치마다 불린다 */
+function place(p) {
+  map.move(p);
+  const e = tollBook?.move(p, trip.ride.dist);
+  if (e?.type === 'enter') tollSay(`${e.name} 요금소 통과. 나갈 때 통행료를 계산합니다.`);
+  else if (e) {
+    const item = { won: e.won, name: e.name };
+    o().tolls.push(item);
+    map.toll([p.lat, p.lon], `${won(e.won)}원`);
+    tollSay(`${e.name} 통행료 ${won(e.won)}원을 더했습니다.`, item);
+  }
+}
 
 /* ---------- 운행 ---------- */
 function onMove({ d, dt, end }) {
@@ -96,13 +130,18 @@ function onMove({ d, dt, end }) {
 function begin(isSim) {
   applyRate();
   const t = isSim ? sim.t : Date.now();
-  trip = { state: 'run', sim: isSim, label: label(), rate, opts, ride: startRide(rate, t, { extra: opts.extra }), elapsed: 0, seen: t };
+  trip = { state: 'run', sim: isSim, label: label(), rate, opts, ride: startRide(rate, t, { extra: opts.extra }), elapsed: 0, seen: t, path: [], toll: undefined };
   opts = freshOpts();
   tracker = new Tracker(onMove);
   last = null;
   notice();
+  openRoad();
 }
-function persist() { if (trip && !trip.sim) save('taxi.trip', trip.state === 'done' ? null : { ...trip, gps: tracker.s }); }
+function persist() {
+  if (!trip || trip.sim) return;
+  save('taxi.trip', trip.state === 'done' ? null : { ...trip, path: undefined, gps: tracker.s });
+  if (Date.now() - savedAt > 10000) { savedAt = Date.now(); save('taxi.path', trip.path); } // 긴 길은 가끔만 저장한다
+}
 
 const GPS_ERR = {
   1: '위치 권한이 꺼져 있습니다. 브라우저 주소창의 사이트 설정에서 위치를 허용한 뒤 다시 눌러 주세요.',
@@ -120,33 +159,34 @@ function listen() {
     const t = Math.abs(Date.now() - timestamp) < 10000 ? timestamp : Date.now();
     const ok = tracker.fix({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: c.speed, t });
     $('gps').textContent = ok || c.accuracy <= 60 ? `GPS 오차 ${Math.round(c.accuracy)}m` : `GPS 약함 ${Math.round(c.accuracy)}m`;
-    if (ok) notice();
+    if (ok) { notice(); if (running()) place({ lat: c.latitude, lon: c.longitude, t }); }
     render();
   }, e => {
     $('gps').textContent = 'GPS 끊김';
     notice(GPS_ERR[e.code]);
     if (e.code === 1) {
       unlisten();
-      if (trip && trip.ride.dist === 0 && trip.elapsed < 60) { opts = trip.opts; trip = null; persistNone(); applyRate(); }
+      if (trip && trip.ride.dist === 0 && trip.elapsed < 60) { opts = trip.opts; trip = null; closeRoad(); persistNone(); applyRate(); }
       else if (trip) trip.state = 'pause';
       render();
     }
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   return true;
 }
-const persistNone = () => save('taxi.trip', null);
+const persistNone = () => { save('taxi.trip', null); save('taxi.path', null); savedAt = 0; };
 function unlisten() { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; }
 async function stayAwake() {
   try { if (running() && !trip.sim && document.visibilityState === 'visible') wake = await navigator.wakeLock?.request('screen'); } catch { /* 배터리 절약 모드 등 */ }
 }
 document.addEventListener('visibilitychange', stayAwake);
 
-function start() { begin(false); if (!listen()) { opts = trip.opts; trip = null; applyRate(); } else { stayAwake(); persist(); } render(); }
+function start() { begin(false); if (!listen()) { opts = trip.opts; trip = null; closeRoad(); applyRate(); } else { stayAwake(); persist(); } render(); }
 function pause() {
   if (running()) {
     trip.state = 'pause'; unlisten(); $('gps').textContent = trip.sim ? '시험 주행' : 'GPS 쉼';
   } else {
     trip.state = 'run'; trip.seen = now();
+    if (trip.toll) trip.toll.at = null; // 쉬는 동안 지나온 길은 알 수 없다
     if (!trip.sim) { tracker = new Tracker(onMove); if (!listen()) trip.state = 'pause'; else stayAwake(); }
   }
   persist(); render();
@@ -154,37 +194,55 @@ function pause() {
 function finish() {
   unlisten(); wake?.release?.(); wake = null;
   trip.bill = billNow(); trip.end = now(); trip.state = 'done'; trip.bridged = tracker.s.bridged;
+  const e = trip.toll?.entry; // 나온 요금소를 모르는 채 끝났으면 영수증에 알린다
+  trip.open = e && trip.ride.dist - e.dist > 3000 ? e.name : null;
   if (sim) { clearInterval(sim.timer); sim = null; }
   else save('taxi.hist', [record(), ...load('taxi.hist', [])].slice(0, 50));
   $('gps').textContent = 'GPS 대기';
-  persistNone(); render(); showBill(record());
+  persistNone(); tollSay(); render(); map.whole(); showBill(record());
 }
 // 도착을 잘못 눌렀을 때 되돌린다. 멈춘 사이의 거리와 시간도 이어서 센다
 function resume() {
   save('taxi.hist', load('taxi.hist', []).filter(r => r.start !== trip.ride.start));
   trip.state = 'run'; delete trip.bill;
-  $('dBill').close();
+  $('dBill').close(); map.show(trip.path);
   if (listen()) stayAwake(); else trip.state = 'pause';
   persist(); render();
 }
-function reset() { trip = null; opts = freshOpts(); last = null; applyRate(); render(); }
+function reset() { trip = null; closeRoad(); opts = freshOpts(); last = null; applyRate(); render(); }
 
-// 시험 주행: 실제 시간보다 15배 빠르게, 신호 대기와 정체를 섞는다
-function simulate() {
+// 시험 주행: 서울역에서 인천공항까지 실제 도로를 15배 빠르게 달린다. 신호 대기와 정체를 섞는다
+async function simulate() {
   if (trip?.state === 'done') reset();
-  sim = { t: Date.now(), n: 0, kmh: 0 };
+  const { ROAD } = await import('./demo.js');
+  if (trip) return;
+  sim = { t: Date.now(), n: 0, kmh: 0, i: 0, left: 0 };
   begin(true);
   $('gps').textContent = '시험 주행 15배속';
   sim.timer = setInterval(() => {
     if (!running()) return;
     for (let i = 0; i < 3; i++) {
-      const phase = sim.n++ % 150, goal = phase < 85 ? 58 : phase < 110 ? 12 : phase < 125 ? 0 : 40;
+      const phase = sim.n++ % 150, goal = sim.i >= ROAD.length - 1 ? 0 : sim.n > 600 ? 95 : phase < 85 ? 58 : phase < 110 ? 12 : phase < 125 ? 0 : 40;
       sim.kmh += Math.max(-9, Math.min(6, goal - sim.kmh));
       sim.t += 1000; trip.elapsed++;
       onMove({ d: sim.kmh / 3.6, dt: 1, end: sim.t });
+      const at = along(ROAD, sim.kmh / 3.6);
+      if (at) place({ ...at, t: sim.t });
     }
     render();
   }, 200);
+}
+
+/** 시험 주행 길을 d(m)만큼 나아간 자리 */
+function along(road, d) {
+  const pt = i => ({ lat: road[i][0], lon: road[i][1] });
+  sim.left += d;
+  while (sim.i < road.length - 1) {
+    const a = pt(sim.i), b = pt(sim.i + 1), len = haversine(a, b);
+    if (sim.left < len) return { lat: a.lat + (b.lat - a.lat) * sim.left / len, lon: a.lon + (b.lon - a.lon) * sim.left / len };
+    sim.left -= len; sim.i++;
+  }
+  return null;
 }
 
 setInterval(() => {
@@ -200,7 +258,7 @@ setInterval(() => {
 
 /* ---------- 영수증·기록 ---------- */
 function record() {
-  return { label: trip.label, start: trip.ride.start, end: trip.end, dist: trip.ride.dist, elapsed: trip.elapsed, slow: trip.ride.slowSec, bill: trip.bill, base: rate.base, bridged: trip.bridged, sim: trip.sim };
+  return { label: trip.label, start: trip.ride.start, end: trip.end, dist: trip.ride.dist, elapsed: trip.elapsed, slow: trip.ride.slowSec, bill: trip.bill, base: rate.base, bridged: trip.bridged, sim: trip.sim, tolls: trip.opts.tolls, open: trip.open };
 }
 const when = ms => new Date(ms).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 let shown;
@@ -216,6 +274,9 @@ function showBill(r) {
   for (const [k, v] of billRows(r)) dl.append(el('dt', k), el('dd', `${won(v)}원`));
   dl.append(el('dt', '합계', { className: 'sum' }), el('dd', `${won(r.bill.total)}원`, { className: 'sum' }));
   const info = [`${r.label}${r.sim ? ' (시험 주행)' : ''}, ${when(r.start)} 출발`, `${(r.dist / 1000).toFixed(2)}km, ${clock(r.elapsed)} 운행, 저속·정차 ${clock(r.slow)}`];
+  const gates = (r.tolls ?? []).filter(x => x.name);
+  if (r.open) info.push(`${r.open} 요금소로 들어간 뒤 나온 요금소를 확인하지 못했습니다. 통행료를 냈다면 통행료 버튼으로 더해 주세요.`);
+  if (gates.length) info.push(`자동 통행료: ${gates.map(x => `${x.name} ${won(x.won)}원`).join(', ')}`);
   if (r.bridged > 0) info.push(`GPS가 끊긴 ${(r.bridged / 1000).toFixed(2)}km는 직선거리로 이었습니다.`);
   $('billBody').replaceChildren(dl, ...info.map(t => el('p', t, { className: 'hint' })), el('p', 'GPS로 계산한 참고용 요금이며 실제 미터기와 다를 수 있습니다.', { className: 'hint' }));
   $('dHist').close(); $('dBill').showModal();
@@ -286,12 +347,24 @@ $('editReset').onclick = () => { delete set.edits[key()]; save('taxi.set', set);
 /* ---------- 추가 요금 ---------- */
 const locked = () => trip?.state === 'done';
 $('out').onclick = () => { if (locked()) return; o().out = !o().out; persist(); render(); };
-const tollView = () => { $('tollBig').textContent = won(sumTolls()); $('tollUndo').disabled = !o().tolls.length; persist(); render(); };
-const addToll = v => { if (v > 0) o().tolls.push(v); tollView(); };
+const tollView = () => {
+  $('tollBig').textContent = won(sumTolls());
+  $('tollList').replaceChildren(...o().tolls.map(x => {
+    const li = el('li');
+    li.append(el('span', x.name ?? '직접 입력'), el('b', `${won(x.won)}원`), el('button', '지우기', { onclick: () => dropToll(x) }));
+    return li;
+  }));
+  if (trip?.state === 'done') { // 도착한 뒤 통행료를 고치면 영수증과 기록도 고친다
+    trip.bill = billNow();
+    if (!trip.sim) save('taxi.hist', load('taxi.hist', []).map(r => r.start === trip.ride.start ? record() : r));
+  }
+  persist(); render();
+};
+const addToll = v => { if (v > 0) { o().tolls.push({ won: v }); if (trip) trip.open = null; } tollView(); };
+function dropToll(x) { o().tolls = o().tolls.filter(y => y !== x); tollView(); }
 $('tollKeys').append(...[100, 500, 1000, 5000].map(v => el('button', `+${won(v)}`, { onclick: () => addToll(v) })));
-$('toll').onclick = () => { if (locked()) return; $('tollIn').value = ''; tollView(); $('dToll').showModal(); };
+$('toll').onclick = () => { $('tollIn').value = ''; tollView(); $('dToll').showModal(); };
 $('tollAdd').onclick = () => { addToll(Math.round(num('tollIn', 0, 200000))); $('tollIn').value = ''; };
-$('tollUndo').onclick = () => { o().tolls.pop(); tollView(); };
 $('more').onclick = () => {
   if (locked()) return;
   $('extra').value = Math.round(o().extra * 100); $('call').value = o().call; $('surge').value = o().surge;
@@ -342,9 +415,11 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
 const old = load('taxi.trip', null);
 if (old && Date.now() - old.seen < 6 * 3600e3) {
   const { gps, ...rest } = old;
-  trip = rest;
+  trip = { ...rest, path: load('taxi.path', null) ?? [] };
+  trip.opts.tolls = trip.opts.tolls.map(x => typeof x === 'number' ? { won: x } : x); // 예전 형식
   tracker = new Tracker(onMove, gps);
   if (running()) { if (listen()) stayAwake(); else trip.state = 'pause'; }
+  applyRate(); openRoad();
 } else if (old) persistNone();
 applyRate();
 render();

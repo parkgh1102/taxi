@@ -110,6 +110,27 @@ input{width:128px;min-height:46px;border:1.5px solid var(--mute);border-radius:8
 #hist small{color:var(--mute);font-size:14px;grid-column:1}
 #hist b:last-child{grid-area:1/2/3;align-self:center;font-size:20px}
 
+/* 운행 중 지도: 세로는 미터 아래, 가로는 미터 오른쪽 */
+.map{display:none;position:relative;background:var(--key);overflow:hidden}
+#map{position:absolute;inset:0;z-index:0;background:var(--key);font:inherit}
+.live .map{display:block}
+.mapMsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;pointer-events:none;color:var(--mute);font-weight:500;word-break:keep-all}
+#mapBack{position:absolute;left:12px;bottom:12px;z-index:1}
+.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(1.05) contrast(.9) saturate(.5)}
+#map .road-edge{stroke:#fff}#map .road{stroke:#00714e}
+.dark #map .road-edge{stroke:#0a1310}.dark #map .road{stroke:#6fe0a9}
+.car svg{display:block;transition:transform .3s}
+.car circle{fill:#00714e;stroke:#fff;stroke-width:3}.car path{fill:#fff}
+.dark .car circle{fill:#6fe0a9;stroke:#0a1310}.dark .car path{fill:#0a1310}
+.tollMark{background:#10241c;color:#fff;font:700 14px/1 "IBM Plex Sans KR",sans-serif;padding:6px 8px;border-radius:6px;white-space:nowrap;transform-origin:0 0}
+#map .leaflet-bar a{width:44px;height:44px;line-height:44px;font-size:22px;background:var(--desk);color:var(--deskInk);border-color:var(--key)}
+#map .leaflet-control-attribution{background:var(--desk);color:var(--mute);font-size:12px}#map .leaflet-control-attribution a{color:inherit}
+.tollMsg{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:500}
+.tollMsg button{flex:none}
+.list{list-style:none}
+.list li{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:6px 0;border-top:1px solid var(--key)}
+.live nav{display:none}
+
 /* 차량 거치 가로 화면 */
 @media (min-width:700px) and (orientation:landscape){
   main{height:100%;grid-template:1fr/minmax(0,1.75fr) minmax(290px,1fr)}
@@ -125,3 +146,22 @@ input{width:128px;min-height:46px;border:1.5px solid var(--mute);border-radius:8
 @media (orientation:landscape) and (max-height:480px){.track{height:56px;margin-bottom:8px}.horse{width:66px}.read{padding-block:4px}.fare output,.fare.d6 output,.fare.d7 output{font-size:min(19vw,38vh)}.sign{font-size:15px;padding:6px 10px}.read{position:relative}.parts{position:absolute;top:8px;left:112px;margin:0;font-size:14px}.main{min-height:62px;font-size:24px}.adds button{min-height:44px;padding-block:6px}.desk{gap:7px;padding-block:8px}nav button{font-size:14px}}
 @media (orientation:portrait) and (max-height:700px){.fare output{font-size:min(37vw,150px)}.fare.d6 output{font-size:min(31vw,135px)}.track{height:70px}.horse{width:80px}}
 @media (prefers-reduced-motion:reduce){.leg,.body,.tail,.fare.up output{animation:none}.horse,.meter{transition:none}}
+@media (orientation:portrait),(max-width:699px){
+  .live main{height:100%;grid-template-rows:auto minmax(150px,1fr) auto}
+  .live .fare output{font-size:min(30vw,21vh,230px)}.live .fare.d6 output{font-size:min(27vw,20vh,200px)}.live .fare.d7 output{font-size:min(23vw,18vh,170px)}
+  .live .read{flex:none;padding-block:8px 0}.live .fare{margin-top:8px}.live .parts{margin-top:13px}
+  .live .track{height:56px;margin-bottom:8px}.live .horse{width:66px}
+  .live .meter{padding-bottom:12px}
+  .live .main{min-height:56px;font-size:22px}
+}
+@media (min-width:700px) and (orientation:landscape){
+  .live main{grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(0,1fr)}
+  .live .meter{grid-row:1/3}
+  .live .fare output{font-size:min(20vw,42vh,330px)}.live .fare.d6 output{font-size:min(17vw,42vh,290px)}.live .fare.d7 output{font-size:min(14.5vw,40vh,250px)}
+  .live .desk{padding:12px 16px;gap:10px}
+  .live .adds{grid-template-columns:repeat(3,1fr)}
+  .live .adds button{display:block;padding:8px 6px;min-height:52px}
+  .live .main{min-height:60px;font-size:24px}
+  .live .stats dd{font-size:min(3.4vw,40px)}
+}
+@media (orientation:landscape) and (max-height:480px){.live .fare output,.live .fare.d6 output,.live .fare.d7 output{font-size:min(15vw,34vh)}.live .fare.d6 output{font-size:min(13vw,34vh)}.live .fare.d7 output{font-size:min(11vw,32vh)}.live .desk{padding:8px 12px;gap:8px}.live .main{min-height:52px}.live .meter{padding-inline:max(20px,env(safe-area-inset-left)) 20px}}
