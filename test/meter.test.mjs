@@ -116,3 +116,14 @@ test('제주 대형은 저속에서 시간과 거리를 함께 센다', () => {
   advance(r, rate, { d: 60, dt: 29, end: kst('12:01') });
   assert.ok(Math.abs(r.units - 1.5) < 1e-9);
 });
+
+test('세종 대형: 기본요금만 다르고 나머지는 중형과 똑같이 오른다', () => {
+  const total = (c, start) => {
+    const q = getRate('sejong', c), t = Date.parse(start), r = startRide(q, t);
+    for (let i = 1; i <= 900; i++) advance(r, q, { d: i % 3 ? 12 : 1, dt: 1, end: t + i * 1000 });
+    return bill(r, q).total;
+  };
+  assert.equal(total('large', '2026-12-25T12:00+09:00') - total('mid', '2026-12-25T12:00+09:00'), 500);
+  assert.equal(total('large', '2026-12-25T23:00+09:00') - total('mid', '2026-12-25T23:00+09:00'), 650);
+  assert.equal(getRate('sejong', 'large').check, 'part');
+});
