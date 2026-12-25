@@ -93,13 +93,19 @@ test('GPS: 새로고침해도 저장한 상태에서 이어 센다', () => {
   const b = new Tracker(add, JSON.parse(JSON.stringify(a.s))); for (let s = 20; s <= 30; s++) f(b, s);
   assert.ok(Math.abs(d - 450) < 3, String(d)); assert.equal(sec, 30);
 });
-test('지역별 대형 요금: 확인한 값', () => {
-  const f = r => { const x = getRate(r, 'large'); return [x.base, x.baseDist, x.perM, x.perS, x.step]; };
-  assert.deepEqual(f('gyeongbuk'), [6000, 3000, 87, 26, 200]);
-  assert.deepEqual(f('daegu'), [6000, 3000, 113, 26, 200]);
-  assert.deepEqual(f('jeonnam'), [6200, 2000, 103, 23, 200]);
-  assert.deepEqual(REGIONS.filter(r => !isOff(r, 'large') && getRate(r.id, 'large').check === 'none').map(r => r.id), ['jeonbuk', 'gyeongnam']);
-  assert.equal(getRate('gyeongbuk', 'deluxe').check, 'part');
+test('모범·대형 요금: 연합회 공시표(2026-12-19)와 일치', () => {
+  const table = {
+    seoul: [7000, 3000, 151, 36], busan: [7500, 3000, 140, 33], daegu: [6000, 3000, 113, 26], incheon: [7000, 3000, 151, 36],
+    gwangju: [5400, 1700, 149, 36], daejeon: [6000, 3000, 111, 27], gg1: [7000, 3000, 144, 35], gangwon: [5700, 3000, 84, 20],
+    chungbuk: [5500, 3000, 120, 35], chungnam: [5500, 3000, 152, 36], jeonbuk: [5300, 3000, 146, 35], jeonnam: [6200, 3000, 103, 23],
+    gyeongbuk: [6000, 3000, 113, 26], gyeongnam: [5900, 3000, 136, 33],
+  };
+  for (const [id, want] of Object.entries(table)) for (const c of ['deluxe', 'large']) {
+    const x = getRate(id, c);
+    assert.deepEqual([x.base, x.baseDist, x.perM, x.perS, x.step], [...want, 200], id);
+    assert.equal(x.check, 'ok', id);
+  }
+  assert.ok(REGIONS.every(r => isOff(r, 'large') || getRate(r.id, 'large').check !== 'none'));
 });
 test('울산: 모범·대형 승용은 운행 안 함, 대형승합은 거리만 계산', () => {
   assert.ok(isOff(REGIONS.find(r => r.id === 'ulsan'), 'deluxe'));
